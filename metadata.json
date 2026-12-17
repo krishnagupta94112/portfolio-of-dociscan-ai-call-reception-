@@ -1,0 +1,6 @@
+{
+  "name": "Dociscan — AI Voice Receptionist for Hospitals",
+  "description": "Dociscan answers hospital calls 24x7 in Hindi and simple Indian English, books patient appointments automatically, and logs every call digitally.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
