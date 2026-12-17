@@ -47,9 +47,10 @@ export interface SampleCallLog {
 
 export interface PricingTier {
   name: string;
-  price: number;
-  period: string;
-  callsPerDay: string;
+  subtitle: string;
+  priceSubtext: string;
+  ctaLabel: string;
+  whatsappMessage: string;
   popular?: boolean;
   features: string[];
 }
@@ -315,12 +316,23 @@ export const ADMIN_SAMPLE_CALL_LOGS: SampleCallLog[] = [
   },
 ];
 
+export const DOCISCAN_WHATSAPP_NUMBER = '919410460640';
+
+export const FINAL_CTA_WHATSAPP_MESSAGE =
+  'Namaste Dociscan, main apne hospital ke liye AI receptionist ke baare mein jaankari chahta hoon. Kripya 3-day free demo shuru karne mein madad karein.';
+
+export function buildWhatsAppUrl(message: string): string {
+  return `https://wa.me/${DOCISCAN_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+}
+
 export const PRICING_TIERS: PricingTier[] = [
   {
     name: 'Small Clinic',
-    price: 3999,
-    period: '/month',
-    callsPerDay: 'Up to 30 calls/day',
+    subtitle: 'Up to 30 calls/day',
+    priceSubtext: 'Price WhatsApp par confirm hoga',
+    ctaLabel: 'Check Your Price on WhatsApp',
+    whatsappMessage:
+      'Namaste Dociscan, main Small Clinic plan (30 calls/day) ki price jaanna chahta hoon. Kripya price aur 3-day free demo ki jaankari dein.',
     features: [
       '24×7 Hindi + Indian English voice agent',
       'Automated booking, reschedule & cancellation',
@@ -330,9 +342,11 @@ export const PRICING_TIERS: PricingTier[] = [
   },
   {
     name: 'Hospital',
-    price: 5999,
-    period: '/month',
-    callsPerDay: 'Up to 50 calls/day',
+    subtitle: 'Up to 50 calls/day',
+    priceSubtext: 'Price WhatsApp par confirm hoga',
+    ctaLabel: 'Check Your Price on WhatsApp',
+    whatsappMessage:
+      'Namaste Dociscan, main Hospital plan (50 calls/day) ki price jaanna chahta hoon. Kripya price aur 3-day free demo ki jaankari dein.',
     popular: true,
     features: [
       'Multi-department symptom-to-doctor routing',
@@ -343,14 +357,29 @@ export const PRICING_TIERS: PricingTier[] = [
   },
   {
     name: 'Large Hospital',
-    price: 8999,
-    period: '/month',
-    callsPerDay: 'Up to 100 calls/day',
+    subtitle: 'Up to 100 calls/day',
+    priceSubtext: 'Price WhatsApp par confirm hoga',
+    ctaLabel: 'Check Your Price on WhatsApp',
+    whatsappMessage:
+      'Namaste Dociscan, main Large Hospital plan (100 calls/day) ki price jaanna chahta hoon. Kripya price aur 3-day free demo ki jaankari dein.',
     features: [
       'High-concurrency OPD & after-hours coverage',
       'Custom doctor schedules & holiday rules',
       'Full call recording & transcript archive',
       'Expandable concurrent channels on demand',
+    ],
+  },
+  {
+    name: 'Custom / Enterprise',
+    subtitle: 'Try your own customization, built around your enterprise.',
+    priceSubtext: 'Customization ke hisaab se price WhatsApp par confirm hoga',
+    ctaLabel: 'Check Your Price — Custom Plan',
+    whatsappMessage:
+      'Namaste Dociscan, main apne hospital ke liye custom pricing chahta hoon. Kripya mere hospital ki zaroorat ke hisaab se plan aur price batayein.',
+    features: [
+      'Custom call volume, channels & doctor setup',
+      'Custom reports, timings & holiday rules',
+      'Talk directly with Dociscan to design your plan',
     ],
   },
 ];

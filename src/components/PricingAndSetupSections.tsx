@@ -1,12 +1,13 @@
-import { Check, ChevronDown, Mic, Phone } from 'lucide-react';
+import { Check, ChevronDown, MessageCircle, Mic, Phone } from 'lucide-react';
 import { useState } from 'react';
 import {
   FAQ_ITEMS,
+  FINAL_CTA_WHATSAPP_MESSAGE,
   NUMBER_OPTIONS,
   NUMBER_SETUP_REQUIREMENTS,
   PRICING_TIERS,
+  buildWhatsAppUrl,
 } from '../data/dociscanContent';
-import { formatInr } from '../utils/demoProtocol';
 
 interface PricingAndSetupSectionsProps {
   onStartDemoCall: () => void;
@@ -20,43 +21,50 @@ export function PricingAndSetupSections({ onStartDemoCall }: PricingAndSetupSect
       {/* Section: Pricing */}
       <section id="pricing" className="scroll-mt-16 border-b border-white/10 py-16 sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="max-w-2xl">
+          <div className="max-w-3xl">
             <p className="text-xs font-medium tracking-[0.16em] text-neutral-400 uppercase">
-              Simple Monthly Plans
+              Flexible Hospital Plans
             </p>
             <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-white text-balance sm:text-4xl">
-              Transparent hospital pricing with a 3-day free demo
+              A plan for every hospital size — check your price on WhatsApp
             </h2>
+            <p className="mt-3 text-sm leading-relaxed text-neutral-300 sm:text-base">
+              Har hospital ki zaroorat alag hoti hai, isliye price aapke hospital ke hisaab se
+              confirm hota hai. Apna plan chunein aur WhatsApp par seedha Dociscan se apni price
+              check karein — saath mein 3-day free demo bhi milega.
+            </p>
           </div>
 
-          <div className="mt-10 grid gap-6 lg:grid-cols-3">
+          <div className="mt-10 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
             {PRICING_TIERS.map((tier) => (
               <article
                 key={tier.name}
-                className={`flex flex-col justify-between rounded-2xl p-6 sm:p-7 transition-transform duration-200 hover:-translate-y-1 ${
+                className={`flex flex-col justify-between rounded-2xl p-5 sm:p-6 transition-transform duration-200 hover:-translate-y-1 ${
                   tier.popular ? 'glass-surface-elevated border-white/35' : 'glass-surface'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-xl font-semibold text-white">{tier.name}</h3>
+                    <h3 className="font-display text-lg font-semibold text-white">{tier.name}</h3>
                     {tier.popular && (
-                      <span className="text-xs font-semibold tracking-wide text-white uppercase">
+                      <span className="shrink-0 text-xs font-semibold tracking-wide text-white uppercase">
                         Most Popular
                       </span>
                     )}
                   </div>
 
-                  <div className="mt-5 flex items-baseline gap-1.5">
-                    <span className="font-mono text-4xl font-bold text-white tabular-nums">
-                      {formatInr(tier.price)}
-                    </span>
-                    <span className="text-sm text-neutral-400">{tier.period}</span>
+                  <p className="mt-1.5 text-sm font-medium text-neutral-200">{tier.subtitle}</p>
+
+                  <div className="mt-5 border-t border-white/10 pt-4">
+                    <div className="font-display text-2xl font-bold tracking-tight text-white">
+                      Check Your Price
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-neutral-400">
+                      {tier.priceSubtext}
+                    </p>
                   </div>
 
-                  <p className="mt-2 text-sm font-medium text-neutral-200">{tier.callsPerDay}</p>
-
-                  <ul className="mt-6 space-y-3 border-t border-white/10 pt-5 text-sm text-neutral-300">
+                  <ul className="mt-5 space-y-2.5 border-t border-white/10 pt-4 text-sm text-neutral-300">
                     {tier.features.map((feat) => (
                       <li key={feat} className="flex items-start gap-2.5">
                         <Check
@@ -69,24 +77,27 @@ export function PricingAndSetupSections({ onStartDemoCall }: PricingAndSetupSect
                   </ul>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onStartDemoCall}
-                  className={`mt-8 w-full rounded-xl px-4 py-3 text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                <a
+                  href={buildWhatsAppUrl(tier.whatsappMessage)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`mt-7 inline-flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-3 text-center text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                     tier.popular
                       ? 'bg-white text-black hover:bg-neutral-200'
                       : 'border border-white/20 bg-white/[0.04] text-white hover:bg-white/[0.1]'
                   }`}
                 >
-                  Start 3-Day Free Demo
-                </button>
+                  <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{tier.ctaLabel}</span>
+                </a>
               </article>
             ))}
           </div>
 
-          <p className="mt-6 text-center text-xs font-medium text-neutral-400 sm:text-sm">
-            One-time setup {formatInr(2999)} <span aria-hidden="true">•</span> Annual plan = 2
-            months free <span aria-hidden="true">•</span> 3-day free demo, no card needed
+          <p className="mt-7 text-center text-xs font-medium leading-relaxed text-neutral-400 sm:text-sm">
+            3-day free demo, no card needed <span aria-hidden="true">•</span> Annual plan par khaas
+            fayda <span aria-hidden="true">•</span> Kisi bhi plan par tap karein aur WhatsApp par
+            seedha Dociscan se apni price check karein
           </p>
         </div>
       </section>
@@ -252,6 +263,16 @@ export function PricingAndSetupSections({ onStartDemoCall }: PricingAndSetupSect
                 <span>
                   Call Dociscan: <span className="font-mono tabular-nums">94104 60640</span>
                 </span>
+              </a>
+
+              <a
+                href={buildWhatsAppUrl(FINAL_CTA_WHATSAPP_MESSAGE)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2.5 rounded-xl border border-white/25 bg-white/[0.04] px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-white/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                <span>Chat on WhatsApp</span>
               </a>
             </div>
           </div>

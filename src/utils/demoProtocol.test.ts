@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_DEMO_WS_URL,
   DEMO_MAX_SECONDS,
+  base64ToInt16Array,
   computeRmsLevel,
   downsampleFloat32ToInt16Pcm,
   formatCallTimer,
   formatInr,
   getDemoWsUrl,
   getRemainingDemoSeconds,
+  int16ArrayToBase64,
   isCountdownWarningActive,
   parseDemoWsMessage,
   pcm16ToFloat32,
@@ -35,7 +37,7 @@ test('call timer and 3-minute countdown helpers calculate bounds accurately', ()
   assert.equal(isCountdownWarningActive(180), false);
 });
 
-test('downsampleFloat32ToInt16Pcm converts 48kHz audio to 16kHz Int16 PCM', () => {
+test('downsampleFloat32ToInt16Pcm and base64 round-trip accurately', () => {
   const input = new Float32Array(480);
   for (let i = 0; i < input.length; i++) {
     input[i] = Math.sin((2 * Math.PI * i) / 48) * 0.5;
@@ -47,58 +49,80 @@ test('downsampleFloat32ToInt16Pcm converts 48kHz audio to 16kHz Int16 PCM', () =
   assert.ok(maxVal > 14000 && maxVal <= 17000);
   assert.ok(minVal < -14000 && minVal >= -17000);
 
-  const roundTrip = pcm16ToFloat32(pcm);
+  const b64 = int16ArrayToBase64(pcm);
+  const decoded = base64ToInt16Array(b64);
+  assert.equal(decoded.length, pcm.length);
+  assert.equal(decoded[0], pcm[0]);
+  assert.equal(decoded[42], pcm[42]);
+
+  const roundTrip = pcm16ToFloat32(decoded);
   assert.equal(roundTrip.length, 160);
   assert.ok(computeRmsLevel(roundTrip) > 0.3);
 });
 
-test('parseDemoWsMessage parses transcripts, bookings, busy state, and binary PCM', () => {
-  const transcriptEvent = parseDemoWsMessage(
+test('parseDemoWsMessage handles voice.dociscan.in protocol and demo events', () => {
+  const readyEvent = parseDemoWsMessage(
     JSON.stringify({
-      type: 'transcript',
-      speaker: 'agent',
-      text: 'नमस्ते, मैं Dociscan Demo Hospital से AI रिसेप्शनिस्ट बोल रही हूँ।',
-      final: true,
+      type: 'ready',
+      sessionId: 'CALL-DEMO-01',
+      hospitalName: 'Dociscan Demo Hospital',
+      model: 'gemini-3.8-live',
     }),
   );
-  assert.deepEqual(transcriptEvent, {
-    kind: 'transcript',
-    speaker: 'agent',
-    text: 'नमस्ते, मैं Dociscan Demo Hospital से AI रिसेप्शनिस्ट बोल रही हूँ।',
-    isFinal: true,
-  });
+  assert.equal(readyEvent.kind, 'ready');
 
-  const bookingEvent = parseDemoWsMessage(
+  const nestedTranscript = parseDemoWsMessage(
     JSON.stringify({
-      type: 'booking_confirmed',
-      booking: {
-        appointmentId: '20261217-01-006',
-        patientName: 'Ramesh Verma',
-        age: 42,
-        phone: '9876543210',
-        problem: 'पेट दर्द',
-        doctor: 'Dr. Rohan Kulkarni',
-        date: '17 Dec 2026',
-        time: '12:00 PM',
+      type: 'transcript',
+      entry: {
+        id: 'turn-1',
+        speaker: 'agent',
+        text: 'नमस्ते, मैं Dociscan Demo Hospital से AI रिसेप्शनिस्ट बोल रही हूँ।',
+        timestamp: '10:02:15',
       },
     }),
   );
-  assert.equal(bookingEvent.kind, 'booking_confirmed');
-  if (bookingEvent.kind === 'booking_confirmed') {
-    assert.equal(bookingEvent.booking.appointmentId, '20261217-01-006');
-    assert.equal(bookingEvent.booking.doctor, 'Dr. Rohan Kulkarni');
+  assert.deepEqual(nestedTranscript, {
+    kind: 'transcript',
+    id: 'turn-1',
+    speaker: 'agent',
+    text: 'नमस्ते, मैं Dociscan Demo Hospital से AI रिसेप्शनिस्ट बोल रही हूँ।',
+    timestamp: '10:02:15',
+    isFinal: true,
+  });
+
+  const detailsEvent = parseDemoWsMessage(
+    JSON.stringify({
+      type: 'details',
+      details: {
+        name: 'Ramesh Verma',
+        age: 42,
+        phone: '9876543210',
+        service: 'पेट दर्द',
+        doctor_name: 'Dr. Rohan Kulkarni',
+        date: '17 Dec 2026',
+        time: '12:00 PM',
+        matchedBookingId: '20261217-01-006',
+        confirmed: true,
+      },
+    }),
+  );
+  assert.equal(detailsEvent.kind, 'details');
+  if (detailsEvent.kind === 'details') {
+    assert.equal(detailsEvent.details.confirmed, true);
+    assert.equal(detailsEvent.details.matchedBookingId, '20261217-01-006');
   }
 
-  const busyEvent = parseDemoWsMessage(JSON.stringify({ type: 'busy' }));
-  assert.equal(busyEvent.kind, 'busy');
-
-  const pcmBytes = new Int16Array([1000, -1000, 500]).buffer;
-  const audioEvent = parseDemoWsMessage(pcmBytes);
-  assert.equal(audioEvent.kind, 'audio_pcm16');
-  if (audioEvent.kind === 'audio_pcm16') {
-    assert.equal(audioEvent.pcm.length, 3);
-    assert.equal(audioEvent.pcm[0], 1000);
-  }
+  assert.equal(parseDemoWsMessage(JSON.stringify({ type: 'interrupted' })).kind, 'interrupted');
+  assert.equal(
+    parseDemoWsMessage(JSON.stringify({ type: 'agent_turn_complete' })).kind,
+    'agent_turn_complete',
+  );
+  assert.equal(
+    parseDemoWsMessage(JSON.stringify({ type: 'auto_hangup', message: 'धन्यवाद!' })).kind,
+    'call_ended',
+  );
+  assert.equal(parseDemoWsMessage(JSON.stringify({ type: 'busy' })).kind, 'busy');
 });
 
 test('formatInr formats Indian currency amounts cleanly', () => {

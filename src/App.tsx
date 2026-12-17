@@ -54,7 +54,18 @@ export default function App() {
 
     const client = new DociscanLiveDemoClient({
       onStatusChange: setCallStatus,
-      onTranscript: (entry) => setTranscript((prev) => [...prev, entry]),
+      onTranscriptUpsert: (entry) =>
+        setTranscript((prev) => {
+          const idx = prev.findIndex((item) => item.id === entry.id);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = entry;
+            return next;
+          }
+          return [...prev, entry];
+        }),
+      onTranscriptRemove: (id) =>
+        setTranscript((prev) => prev.filter((item) => item.id !== id)),
       onBookingConfirmed: setConfirmedBooking,
       onVisitorLevel: setVisitorLevel,
       onAgentLevel: setAgentLevel,

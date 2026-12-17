@@ -27,6 +27,20 @@ export interface DemoBooking {
   hospitalName?: string;
 }
 
+export interface LiveCallDetails {
+  intent?: string;
+  name?: string;
+  age?: string | number;
+  phone?: string;
+  service?: string;
+  doctor_name?: string;
+  date?: string;
+  time?: string;
+  matchedBookingId?: string;
+  appointmentId?: string;
+  confirmed?: boolean;
+}
+
 export const DEMO_MAX_SECONDS = 180;
 export const DEMO_WARNING_SECONDS = 30;
 export const DEFAULT_DEMO_WS_URL = 'wss://voice.dociscan.in/ws/demo';
@@ -99,6 +113,20 @@ export function downsampleFloat32ToInt16Pcm(
   return out;
 }
 
+export function int16ArrayToBase64(pcm: Int16Array): string {
+  if (pcm.length === 0) return '';
+  const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  if (typeof btoa === 'function') {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+  }
+  return Buffer.from(bytes).toString('base64');
+}
+
 export function pcm16ToFloat32(pcm: Int16Array): Float32Array {
   const out = new Float32Array(pcm.length);
   for (let i = 0; i < pcm.length; i++) {
@@ -131,13 +159,37 @@ export function base64ToInt16Array(base64: string): Int16Array {
   return new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
 }
 
+function normalizeSpeaker(rawSpeaker: unknown): 'agent' | 'visitor' | 'system' {
+  const val = String(rawSpeaker ?? '').toLowerCase();
+  if (val === 'visitor' || val === 'user' || val === 'caller' || val === 'patient') {
+    return 'visitor';
+  }
+  if (val === 'system') {
+    return 'system';
+  }
+  return 'agent';
+}
+
 export type ParsedWsEvent =
+  | { kind: 'ready'; sessionId?: string; hospitalName?: string; model?: string }
   | { kind: 'audio_pcm16'; pcm: Int16Array; sampleRate: number }
-  | { kind: 'transcript'; speaker: 'agent' | 'visitor'; text: string; isFinal: boolean }
+  | {
+      kind: 'transcript';
+      id?: string;
+      speaker: 'agent' | 'visitor' | 'system';
+      text: string;
+      timestamp?: string;
+      isFinal: boolean;
+    }
+  | { kind: 'transcript_remove'; id: string }
+  | { kind: 'details'; details: LiveCallDetails }
+  | { kind: 'interrupted' }
+  | { kind: 'agent_turn_complete' }
+  | { kind: 'booking_updated' }
   | { kind: 'state'; state: 'agent_speaking' | 'listening' | 'connecting' | 'ended' }
   | { kind: 'booking_confirmed'; booking: DemoBooking }
   | { kind: 'busy'; message: string }
-  | { kind: 'call_ended'; reason?: string }
+  | { kind: 'call_ended'; reason?: string; message?: string }
   | { kind: 'error'; message: string }
   | { kind: 'unknown' };
 
@@ -160,6 +212,15 @@ export function parseDemoWsMessage(raw: string | ArrayBuffer): ParsedWsEvent {
   }
 
   const msgType = String(data.type ?? data.event ?? '').toLowerCase();
+
+  if (msgType === 'ready') {
+    return {
+      kind: 'ready',
+      sessionId: typeof data.sessionId === 'string' ? data.sessionId : undefined,
+      hospitalName: typeof data.hospitalName === 'string' ? data.hospitalName : undefined,
+      model: typeof data.model === 'string' ? data.model : undefined,
+    };
+  }
 
   if (msgType === 'busy' || data.busy === true || data.code === 'DEMO_BUSY') {
     return {
@@ -198,28 +259,70 @@ export function parseDemoWsMessage(raw: string | ArrayBuffer): ParsedWsEvent {
     };
   }
 
+  if (msgType === 'interrupted') {
+    return { kind: 'interrupted' };
+  }
+
+  if (msgType === 'agent_turn_complete') {
+    return { kind: 'agent_turn_complete' };
+  }
+
+  if (msgType === 'booking_updated') {
+    return { kind: 'booking_updated' };
+  }
+
+  if (msgType === 'transcript_remove') {
+    const id = typeof data.id === 'string' ? data.id : '';
+    return id ? { kind: 'transcript_remove', id } : { kind: 'unknown' };
+  }
+
   if (
     msgType === 'transcript' ||
     msgType === 'agent_transcript' ||
     msgType === 'user_transcript' ||
     msgType === 'visitor_transcript'
   ) {
-    const text = typeof data.text === 'string' ? data.text.trim() : '';
+    // Support both flat { text, speaker } and voice.dociscan.in { entry: { id, speaker, text, timestamp } }
+    const entry =
+      data.entry && typeof data.entry === 'object'
+        ? (data.entry as Record<string, unknown>)
+        : data;
+    const text = typeof entry.text === 'string' ? entry.text.trim() : '';
     if (!text) return { kind: 'unknown' };
-    const rawSpeaker = String(data.speaker ?? data.role ?? '').toLowerCase();
-    const speaker: 'agent' | 'visitor' =
-      msgType === 'user_transcript' ||
-      msgType === 'visitor_transcript' ||
-      rawSpeaker === 'visitor' ||
-      rawSpeaker === 'user' ||
-      rawSpeaker === 'caller'
+
+    const speaker =
+      msgType === 'user_transcript' || msgType === 'visitor_transcript'
         ? 'visitor'
-        : 'agent';
+        : normalizeSpeaker(entry.speaker ?? entry.role ?? data.speaker ?? data.role);
+
     return {
       kind: 'transcript',
+      id: typeof entry.id === 'string' ? entry.id : undefined,
       speaker,
       text,
-      isFinal: data.final !== false && data.isFinal !== false,
+      timestamp: typeof entry.timestamp === 'string' ? entry.timestamp : undefined,
+      isFinal: entry.final !== false && entry.isFinal !== false,
+    };
+  }
+
+  if (msgType === 'details' && data.details && typeof data.details === 'object') {
+    const d = data.details as Record<string, unknown>;
+    return {
+      kind: 'details',
+      details: {
+        intent: typeof d.intent === 'string' ? d.intent : undefined,
+        name: typeof d.name === 'string' ? d.name : undefined,
+        age: typeof d.age === 'string' || typeof d.age === 'number' ? d.age : undefined,
+        phone: typeof d.phone === 'string' ? d.phone : undefined,
+        service: typeof d.service === 'string' ? d.service : undefined,
+        doctor_name: typeof d.doctor_name === 'string' ? d.doctor_name : undefined,
+        date: typeof d.date === 'string' ? d.date : undefined,
+        time: typeof d.time === 'string' ? d.time : undefined,
+        matchedBookingId:
+          typeof d.matchedBookingId === 'string' ? d.matchedBookingId : undefined,
+        appointmentId: typeof d.appointmentId === 'string' ? d.appointmentId : undefined,
+        confirmed: Boolean(d.confirmed),
+      },
     };
   }
 
@@ -286,10 +389,17 @@ export function parseDemoWsMessage(raw: string | ArrayBuffer): ParsedWsEvent {
     }
   }
 
-  if (msgType === 'call_ended' || msgType === 'ended' || msgType === 'hangup') {
+  if (
+    msgType === 'auto_hangup' ||
+    msgType === 'call_ended' ||
+    msgType === 'ended' ||
+    msgType === 'hangup' ||
+    msgType === 'closed'
+  ) {
     return {
       kind: 'call_ended',
       reason: typeof data.reason === 'string' ? data.reason : undefined,
+      message: typeof data.message === 'string' ? data.message : undefined,
     };
   }
 

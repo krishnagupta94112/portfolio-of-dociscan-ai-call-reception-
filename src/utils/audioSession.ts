@@ -6,13 +6,15 @@ import {
   computeRmsLevel,
   downsampleFloat32ToInt16Pcm,
   getDemoWsUrl,
+  int16ArrayToBase64,
   parseDemoWsMessage,
   pcm16ToFloat32,
 } from './demoProtocol';
 
 export interface LiveDemoCallbacks {
   onStatusChange: (status: CallStatus) => void;
-  onTranscript: (entry: TranscriptEntry) => void;
+  onTranscriptUpsert: (entry: TranscriptEntry) => void;
+  onTranscriptRemove: (id: string) => void;
   onBookingConfirmed: (booking: DemoBooking) => void;
   onVisitorLevel: (level: number) => void;
   onAgentLevel: (level: number) => void;
@@ -26,11 +28,15 @@ export class DociscanLiveDemoClient {
   private micStream: MediaStream | null = null;
   private processorNode: ScriptProcessorNode | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
+  private activeSources = new Set<AudioBufferSourceNode>();
   private nextPlaybackTime = 0;
   private timerInterval: number | null = null;
   private connectTimeout: number | null = null;
   private startedAt = 0;
   private closed = false;
+  private callerSpeaking = false;
+  private silenceFrameCount = 0;
+  private agentTurnStreaming = false;
   private callbacks: LiveDemoCallbacks;
 
   constructor(callbacks: LiveDemoCallbacks) {
@@ -54,6 +60,20 @@ export class DociscanLiveDemoClient {
       return;
     }
 
+    // Create and resume AudioContext synchronously inside user-click gesture so Chrome/Safari autoplay policies allow agent voice playback
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.audioCtx = new AudioCtx();
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume();
+      }
+      this.nextPlaybackTime = this.audioCtx.currentTime;
+    } catch {
+      this.audioCtx = null;
+    }
+
     try {
       this.micStream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -63,13 +83,9 @@ export class DociscanLiveDemoClient {
           autoGainControl: true,
         },
       });
-    } catch (err) {
-      const name = err instanceof DOMException ? err.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        this.callbacks.onStatusChange('mic_blocked');
-      } else {
-        this.callbacks.onStatusChange('mic_blocked');
-      }
+    } catch {
+      this.cleanupMedia();
+      this.callbacks.onStatusChange('mic_blocked');
       return;
     }
 
@@ -109,16 +125,6 @@ export class DociscanLiveDemoClient {
       }
       if (this.closed) return;
 
-      this.ws?.send(
-        JSON.stringify({
-          type: 'start_demo',
-          mode: 'demo',
-          hospitalName: 'Dociscan Demo Hospital',
-          sampleRate: 16000,
-          encoding: 'pcm_s16le',
-        }),
-      );
-
       this.startAudioCapture();
       this.startCallTimer();
       this.callbacks.onStatusChange('listening');
@@ -129,21 +135,64 @@ export class DociscanLiveDemoClient {
       const parsed = parseDemoWsMessage(event.data as string | ArrayBuffer);
 
       switch (parsed.kind) {
+        case 'ready': {
+          this.callbacks.onStatusChange('listening');
+          break;
+        }
         case 'audio_pcm16': {
+          this.agentTurnStreaming = true;
           this.playPcm16(parsed.pcm, parsed.sampleRate);
           break;
         }
+        case 'interrupted': {
+          this.interruptPlayback();
+          this.callbacks.onStatusChange('listening');
+          break;
+        }
+        case 'agent_turn_complete': {
+          this.agentTurnStreaming = false;
+          if (this.activeSources.size === 0) {
+            this.sendJson({ type: 'playback_state', playing: false });
+            this.callbacks.onAgentLevel(0);
+            this.callbacks.onStatusChange('listening');
+          }
+          break;
+        }
         case 'transcript': {
-          this.callbacks.onTranscript({
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          this.callbacks.onTranscriptUpsert({
+            id: parsed.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             speaker: parsed.speaker,
             text: parsed.text,
-            timestamp: new Date().toLocaleTimeString('en-IN', {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            }),
+            timestamp:
+              parsed.timestamp && !parsed.timestamp.includes('T')
+                ? parsed.timestamp
+                : new Date().toLocaleTimeString('en-IN', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  }),
           });
+          break;
+        }
+        case 'transcript_remove': {
+          this.callbacks.onTranscriptRemove(parsed.id);
+          break;
+        }
+        case 'details': {
+          const d = parsed.details;
+          if (d.confirmed && d.name && d.doctor_name) {
+            this.callbacks.onBookingConfirmed({
+              appointmentId: d.appointmentId || d.matchedBookingId || 'CONFIRMED',
+              patientName: d.name,
+              age: d.age,
+              phone: d.phone,
+              problem: d.service,
+              doctor: d.doctor_name,
+              date: d.date || 'Today',
+              time: d.time || 'Confirmed slot',
+              hospitalName: 'Dociscan Demo Hospital',
+            });
+          }
           break;
         }
         case 'state': {
@@ -163,6 +212,18 @@ export class DociscanLiveDemoClient {
           break;
         }
         case 'call_ended': {
+          if (parsed.message) {
+            this.callbacks.onTranscriptUpsert({
+              id: `auto-end-${Date.now()}`,
+              speaker: 'agent',
+              text: parsed.message,
+              timestamp: new Date().toLocaleTimeString('en-IN', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              }),
+            });
+          }
           this.stop('ended');
           break;
         }
@@ -197,18 +258,28 @@ export class DociscanLiveDemoClient {
     };
   }
 
+  private sendJson(payload: Record<string, unknown>): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(payload));
+    }
+  }
+
   private startAudioCapture(): void {
     if (!this.micStream) return;
 
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.audioCtx = new AudioCtx();
-    void this.audioCtx.resume();
+    if (!this.audioCtx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.audioCtx = new AudioCtx();
+    }
+    if (this.audioCtx.state === 'suspended') {
+      void this.audioCtx.resume();
+    }
     this.nextPlaybackTime = this.audioCtx.currentTime;
 
     this.sourceNode = this.audioCtx.createMediaStreamSource(this.micStream);
-    this.processorNode = this.audioCtx.createScriptProcessor(2048, 1, 1);
+    this.processorNode = this.audioCtx.createScriptProcessor(1024, 1, 1);
 
     this.processorNode.onaudioprocess = (e) => {
       if (this.closed || !this.audioCtx) return;
@@ -216,9 +287,34 @@ export class DociscanLiveDemoClient {
       const level = computeRmsLevel(input);
       this.callbacks.onVisitorLevel(level);
 
+      const isAgentAudioPlaying = this.activeSources.size > 0 || this.agentTurnStreaming;
+      const speechThreshold = isAgentAudioPlaying ? 0.14 : 0.035;
+
+      if (level >= speechThreshold) {
+        this.silenceFrameCount = 0;
+        if (!this.callerSpeaking) {
+          this.callerSpeaking = true;
+          this.sendJson({ type: 'user_speech', active: true });
+        }
+      } else if (this.callerSpeaking) {
+        this.silenceFrameCount += 1;
+        if (this.silenceFrameCount >= 12) {
+          this.callerSpeaking = false;
+          this.silenceFrameCount = 0;
+          this.sendJson({ type: 'user_speech', active: false });
+        }
+      }
+
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        // Skip low-level echo frames while agent speaks unless caller clearly barges in
+        if (isAgentAudioPlaying && level < speechThreshold) {
+          return;
+        }
         const pcm16 = downsampleFloat32ToInt16Pcm(input, this.audioCtx.sampleRate, 16000);
-        this.ws.send(pcm16.buffer as ArrayBuffer);
+        const base64Audio = int16ArrayToBase64(pcm16);
+        if (base64Audio) {
+          this.sendJson({ type: 'audio', data: base64Audio });
+        }
       }
     };
 
@@ -233,6 +329,10 @@ export class DociscanLiveDemoClient {
   private playPcm16(pcm: Int16Array, sampleRate: number): void {
     if (!this.audioCtx || pcm.length === 0) return;
 
+    if (this.audioCtx.state === 'suspended') {
+      void this.audioCtx.resume();
+    }
+
     const floatSamples = pcm16ToFloat32(pcm);
     const level = computeRmsLevel(floatSamples);
     this.callbacks.onAgentLevel(level);
@@ -244,6 +344,7 @@ export class DociscanLiveDemoClient {
     const src = this.audioCtx.createBufferSource();
     src.buffer = buffer;
     src.connect(this.audioCtx.destination);
+    this.activeSources.add(src);
 
     const now = this.audioCtx.currentTime;
     const startAt = Math.max(now + 0.02, this.nextPlaybackTime);
@@ -251,13 +352,34 @@ export class DociscanLiveDemoClient {
     this.nextPlaybackTime = startAt + buffer.duration;
 
     src.onended = () => {
-      if (this.audioCtx && this.audioCtx.currentTime >= this.nextPlaybackTime - 0.05) {
+      this.activeSources.delete(src);
+      if (this.activeSources.size === 0 && !this.agentTurnStreaming) {
         this.callbacks.onAgentLevel(0);
+        this.sendJson({ type: 'playback_state', playing: false });
         if (!this.closed) {
           this.callbacks.onStatusChange('listening');
         }
       }
     };
+  }
+
+  private interruptPlayback(): void {
+    this.agentTurnStreaming = false;
+    for (const src of this.activeSources) {
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
+      } catch {
+        // Ignore already-stopped nodes
+      }
+    }
+    this.activeSources.clear();
+    if (this.audioCtx) {
+      this.nextPlaybackTime = this.audioCtx.currentTime;
+    }
+    this.callbacks.onAgentLevel(0);
+    this.sendJson({ type: 'playback_state', playing: false });
   }
 
   private startCallTimer(): void {
@@ -268,7 +390,7 @@ export class DociscanLiveDemoClient {
       const elapsed = Math.floor((Date.now() - this.startedAt) / 1000);
       this.callbacks.onElapsedChange(elapsed);
       if (elapsed >= DEMO_MAX_SECONDS) {
-        this.callbacks.onTranscript({
+        this.callbacks.onTranscriptUpsert({
           id: `auto-end-${Date.now()}`,
           speaker: 'agent',
           text: 'धन्यवाद! आपके डेमो कॉल का 3 मिनट का समय पूरा हो गया है। अधिक जानकारी के लिए 94104 60640 पर कॉल करें।',
@@ -296,10 +418,12 @@ export class DociscanLiveDemoClient {
       this.timerInterval = null;
     }
 
+    this.interruptPlayback();
+
     if (this.ws) {
       try {
         if (this.ws.readyState === WebSocket.OPEN) {
-          this.ws.send(JSON.stringify({ type: 'end_demo' }));
+          this.ws.send(JSON.stringify({ type: 'end_call' }));
           this.ws.close(1000, 'Call ended by visitor');
         } else if (this.ws.readyState === WebSocket.CONNECTING) {
           this.ws.close();
