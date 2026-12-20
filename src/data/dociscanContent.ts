@@ -16,6 +16,25 @@ export interface AgentFunction {
   description: string;
 }
 
+export type SmartFeatureBadge = 'WhatsApp' | 'Voice Agent';
+
+export type SmartFeatureIconName =
+  | 'confirmation'
+  | 'reminder'
+  | 'location'
+  | 'review'
+  | 'delay'
+  | 'offer'
+  | 'emergency'
+  | 'closed';
+
+export interface SmartFeature {
+  id: SmartFeatureIconName;
+  title: string;
+  description: string;
+  badge: SmartFeatureBadge;
+}
+
 export interface DemoDoctor {
   id: string;
   name: string;
@@ -215,6 +234,65 @@ export const AGENT_FUNCTIONS: AgentFunction[] = [
     title: 'Polite Auto-Closing',
     description:
       'Ends the call politely on its own right after confirming the booking; if the caller stays silent too long, closes the call gracefully.',
+  },
+];
+
+export const SMART_FEATURES: SmartFeature[] = [
+  {
+    id: 'confirmation',
+    title: 'WhatsApp Confirmation',
+    description:
+      'Booking hote hi patient ke WhatsApp par confirmation — doctor, date, time aur appointment number ke saath.',
+    badge: 'WhatsApp',
+  },
+  {
+    id: 'reminder',
+    title: 'Smart Reminder',
+    description:
+      'Appointment se pehle reminder, "Aa raha hoon" aur "Cancel" button ke saath. Cancel dabate hi slot khali, hospital ko turant pata.',
+    badge: 'WhatsApp',
+  },
+  {
+    id: 'location',
+    title: 'Location on WhatsApp',
+    description:
+      'Patient ko hospital ka rasta na mile to agent call par samjhata hai, aur WhatsApp par location pin bhej deta hai.',
+    badge: 'WhatsApp',
+  },
+  {
+    id: 'review',
+    title: 'Google Review Request',
+    description:
+      'Visit ke baad patient ko review ka message — ek tap mein Google par stars dene ka page khul jata hai.',
+    badge: 'WhatsApp',
+  },
+  {
+    id: 'delay',
+    title: 'Doctor Delay Alerts',
+    description:
+      'Doctor late ho ya chhutti par, us din ke sab patients ko ek click mein WhatsApp par khabar.',
+    badge: 'WhatsApp',
+  },
+  {
+    id: 'offer',
+    title: 'Return-Visit Offers',
+    description:
+      'Hospital chahe to patient ko agli visit ke liye discount coupon bhej sakta hai — code ke saath, panel se redeem.',
+    badge: 'WhatsApp',
+  },
+  {
+    id: 'emergency',
+    title: 'Emergency Detection',
+    description:
+      'Accident, heart attack, khoon behna — agent emergency pehchanta hai, booking rok kar turant emergency number aur ambulance ki jaankari deta hai.',
+    badge: 'Voice Agent',
+  },
+  {
+    id: 'closed',
+    title: 'Closed-Day Smart Booking',
+    description:
+      'Hospital band wale din agent booking leta hi nahi — patient ko pehle hi bata kar agle khule din ka samay deta hai.',
+    badge: 'Voice Agent',
   },
 ];
 
