@@ -10,6 +10,7 @@ import {
   HOW_IT_WORKS_STEPS,
   PROBLEMS_SOLVED,
 } from '../data/dociscanContent';
+import { SmartFeaturesSection } from './SmartFeaturesSection';
 
 type AdminTab = 'appointments' | 'doctors' | 'logs';
 
@@ -140,6 +141,8 @@ export function LandingSections() {
           </div>
         </div>
       </section>
+
+      <SmartFeaturesSection />
 
       {/* Section: Meet the Agent (Personality + Hindi sample lines) */}
       <section className="border-b border-white/10 py-16 sm:py-24">

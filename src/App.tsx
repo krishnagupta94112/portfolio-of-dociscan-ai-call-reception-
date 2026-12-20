@@ -9,7 +9,6 @@ import { LandingSections } from './components/LandingSections';
 import { LiveDemoSection } from './components/LiveDemoSection';
 import { Navbar } from './components/Navbar';
 import { PricingAndSetupSections } from './components/PricingAndSetupSections';
-import { SmartFeaturesSection } from './components/SmartFeaturesSection';
 import { DociscanLiveDemoClient } from './utils/audioSession';
 import {
   CallStatus,
@@ -121,8 +120,6 @@ export default function App() {
           />
 
           <LandingSections />
-
-          <SmartFeaturesSection />
 
           <PricingAndSetupSections onStartDemoCall={scrollToDemoAndStart} />
         </main>

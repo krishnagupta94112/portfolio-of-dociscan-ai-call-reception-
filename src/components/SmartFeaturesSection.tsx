@@ -41,7 +41,7 @@ export function SmartFeaturesSection() {
             WhatsApp + Voice Intelligence
           </p>
           <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-white text-balance sm:text-4xl">
-            Smart Features
+            Smart Feature Add-ons
           </h2>
           <p className="mt-3 text-sm leading-relaxed text-neutral-300 sm:text-base">
             Call ke baad bhi, patient ke saath — WhatsApp par confirmation, reminder aur location,
