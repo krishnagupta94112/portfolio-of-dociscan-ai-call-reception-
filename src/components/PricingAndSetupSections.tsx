@@ -8,6 +8,7 @@ import {
   PRICING_TIERS,
   buildWhatsAppUrl,
 } from '../data/dociscanContent';
+import { SiteFooter } from './SiteFooter';
 
 interface PricingAndSetupSectionsProps {
   onStartDemoCall: () => void;
@@ -279,18 +280,7 @@ export function PricingAndSetupSections({ onStartDemoCall }: PricingAndSetupSect
         </div>
       </section>
 
-      <footer className="border-t border-white/10 py-8">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs text-neutral-400 sm:flex-row sm:px-6">
-          <div className="font-display font-semibold tracking-[0.14em] text-white">DOCISCAN</div>
-          <p className="text-center">
-            Dociscan, Bareilly, Uttar Pradesh <span aria-hidden="true">•</span>{' '}
-            <a href="tel:+919410460640" className="font-mono text-neutral-200 hover:text-white">
-              94104 60640
-            </a>{' '}
-            <span aria-hidden="true">•</span> © 2026 Dociscan
-          </p>
-        </div>
-      </footer>
+      <SiteFooter />
     </>
   );
 }

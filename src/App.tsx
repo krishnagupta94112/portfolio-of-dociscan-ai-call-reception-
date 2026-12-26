@@ -4,6 +4,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AboutPage } from './components/AboutPage';
+import { FaqPage } from './components/FaqPage';
+import { FeaturesPage } from './components/FeaturesPage';
 import { HeroSection } from './components/HeroSection';
 import { LandingSections } from './components/LandingSections';
 import { LiveDemoSection } from './components/LiveDemoSection';
@@ -16,8 +19,22 @@ import {
   TranscriptEntry,
   getDemoWsUrl,
 } from './utils/demoProtocol';
+import { ROUTE_SEO_META, normalizeRoutePath, type RoutePath } from './utils/seo';
 
-export default function App() {
+interface AppProps {
+  initialPath?: RoutePath;
+}
+
+function getCurrentRoute(initialPath?: RoutePath): RoutePath {
+  if (initialPath) return initialPath;
+  if (typeof window !== 'undefined') {
+    return normalizeRoutePath(window.location.pathname);
+  }
+  return '/';
+}
+
+export default function App({ initialPath }: AppProps = {}) {
+  const [route, setRoute] = useState<RoutePath>(() => getCurrentRoute(initialPath));
   const [callStatus, setCallStatus] = useState<CallStatus>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [visitorLevel, setVisitorLevel] = useState(0);
@@ -28,6 +45,20 @@ export default function App() {
 
   const wsUrl = getDemoWsUrl(import.meta.env.VITE_DEMO_WS_URL);
   const demoClientRef = useRef<DociscanLiveDemoClient | null>(null);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(normalizeRoutePath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const meta = ROUTE_SEO_META[route];
+    document.title = meta.title;
+  }, [route]);
 
   const stopActiveClient = useCallback(() => {
     if (demoClientRef.current) {
@@ -86,17 +117,35 @@ export default function App() {
     if (demoEl) {
       demoEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-    if (callStatus === 'idle' || callStatus === 'ended' || callStatus === 'error' || callStatus === 'mic_blocked' || callStatus === 'busy') {
+    if (
+      callStatus === 'idle' ||
+      callStatus === 'ended' ||
+      callStatus === 'error' ||
+      callStatus === 'mic_blocked' ||
+      callStatus === 'busy'
+    ) {
       handleStartCall();
     }
   }, [callStatus, handleStartCall]);
+
+  if (route === '/features') {
+    return <FeaturesPage />;
+  }
+
+  if (route === '/faq') {
+    return <FaqPage />;
+  }
+
+  if (route === '/about') {
+    return <AboutPage />;
+  }
 
   return (
     <div className="relative min-h-screen bg-[#050505] text-white">
       <div className="dociscan-grain pointer-events-none fixed inset-0 z-0 opacity-40" aria-hidden="true" />
 
       <div className="relative z-10">
-        <Navbar onStartDemoClick={scrollToDemoAndStart} />
+        <Navbar currentPath="/" onStartDemoClick={scrollToDemoAndStart} />
 
         <main>
           <HeroSection
